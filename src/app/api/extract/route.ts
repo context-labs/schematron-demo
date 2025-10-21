@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server';
 import OpenAI from "openai";
 import { WEBSITE_EXAMPLES } from '@/lib/website_html';
 import { calculateCost } from '@/lib/pricing';
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
 
 // Define the JSON schema for structured output
 const productSchema = {
@@ -27,8 +29,53 @@ const productSchema = {
   additionalProperties: false
 } as const;
 
+// Configure rate limiter: 100 requests per 4 minute window
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL!,
+  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+});
+
+const ratelimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(100, "240 s"), // 100 requests per 240 seconds (4 minutes)
+  analytics: true,
+  prefix: "schematron-demo",
+});
+
 export async function POST(request: NextRequest) {
   try {
+    // Get user identifier (IP address)
+    const ip = request.headers.get('x-forwarded-for') 
+      || request.headers.get('x-real-ip') 
+      || 'anonymous';
+    
+    // Check rate limit
+    const { success, limit, remaining, reset } = await ratelimit.limit(ip);
+    
+    if (!success) {
+      const resetDate = new Date(reset);
+      const minutesUntilReset = Math.ceil((reset - Date.now()) / 60000);
+      
+      return new Response(
+        JSON.stringify({ 
+          error: 'Rate limit exceeded',
+          message: `You've reached the limit of ${limit} requests per 4 minutes. Please try again in ${minutesUntilReset} minute${minutesUntilReset !== 1 ? 's' : ''}.`,
+          limit,
+          remaining: 0,
+          reset: resetDate.toISOString(),
+        }),
+        { 
+          status: 429, 
+          headers: { 
+            'Content-Type': 'application/json',
+            'X-RateLimit-Limit': limit.toString(),
+            'X-RateLimit-Remaining': '0',
+            'X-RateLimit-Reset': reset.toString(),
+          } 
+        }
+      );
+    }
+
     const { htmlId, model } = await request.json();
 
     if (!htmlId) {
@@ -128,7 +175,12 @@ export async function POST(request: NextRequest) {
       }),
       { 
         status: 200, 
-        headers: { 'Content-Type': 'application/json' } 
+        headers: { 
+          'Content-Type': 'application/json',
+          'X-RateLimit-Limit': limit.toString(),
+          'X-RateLimit-Remaining': remaining.toString(),
+          'X-RateLimit-Reset': reset.toString(),
+        } 
       }
     );
   } catch (error) {
