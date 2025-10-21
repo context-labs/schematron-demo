@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { WEBSITE_EXAMPLES } from '@/lib/website_html';
 import { CodeSnippetDialog } from '@/components/code-snippet-dialog';
+import { SchemaViewerDialog } from '@/components/schema-viewer-dialog';
 
 interface ProductData {
   name: string;
@@ -199,14 +200,17 @@ export function ComparisonView() {
             </p>
           </div>
 
-          <Button
-            onClick={runExtractions}
-            disabled={isExtracting}
-            size="lg"
-            className="w-full"
-          >
-            {isExtracting ? 'Extracting...' : 'Run Comparison'}
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              onClick={runExtractions}
+              disabled={isExtracting}
+              size="lg"
+              className="flex-1"
+            >
+              {isExtracting ? 'Extracting...' : 'Run Comparison'}
+            </Button>
+            <SchemaViewerDialog />
+          </div>
         </CardContent>
       </Card>
 
